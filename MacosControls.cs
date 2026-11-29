@@ -51,11 +51,13 @@ namespace MacosControls
         private readonly ToolStripMenuItem desktopsToggle;
         private readonly HotkeyWindow hotkey;
         private readonly DesktopGesture gesture;
+        private readonly DesktopRules desktopRules;
 
         internal TrayApplication()
         {
             hotkey = new HotkeyWindow(CloseForegroundApplication);
             gesture = new DesktopGesture();
+            desktopRules = new DesktopRules();
             menu = new ContextMenuStrip();
             hotkeyToggle = new ToolStripMenuItem("Откл. Alt+Q") { CheckOnClick = true };
             hotkeyToggle.Click += (sender, args) => SetHotkeyActive(!hotkeyToggle.Checked);
@@ -64,6 +66,7 @@ namespace MacosControls
             downToggle = AddGestureToggle("Откл. жест вниз");
             desktopsToggle = AddGestureToggle("Откл. переключение столов");
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Приложения и рабочие столы…", null, (sender, args) => desktopRules.OpenSettings());
             menu.Items.Add("Настройки…", null, (sender, args) =>
             {
                 using (var settings = new ActivationSettings(gesture))
@@ -156,6 +159,7 @@ namespace MacosControls
         {
             if (disposing)
             {
+                desktopRules.Dispose();
                 gesture.Dispose();
                 hotkey.Dispose();
                 icon.Visible = false;
@@ -740,7 +744,7 @@ namespace MacosControls
             return accessDenied;
         }
 
-        private static bool IsMainWindow(IntPtr window)
+        internal static bool IsMainWindow(IntPtr window)
         {
             if (!Native.IsWindowVisible(window) || !Native.IsWindowEnabled(window))
                 return false;
@@ -750,7 +754,7 @@ namespace MacosControls
                 && ((style & AppWindow) != 0 || Native.GetWindow(window, Owner) == IntPtr.Zero);
         }
 
-        private static bool IsFolderWindow(string windowClass)
+        internal static bool IsFolderWindow(string windowClass)
         {
             return windowClass == "CabinetWClass" || windowClass == "ExploreWClass";
         }
