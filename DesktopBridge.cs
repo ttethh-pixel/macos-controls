@@ -104,7 +104,28 @@ namespace MacosControls
             return id;
         }
 
-        internal bool MoveNewWindow(IntPtr window, Guid source, Guid destination)
+        internal void PlaceAndFollowNewWindow(IntPtr window, Guid destination)
+        {
+            Guid source = WindowDesktop(window);
+            if (source != destination && !MoveNewWindow(window, source, destination))
+                return;
+            if (CurrentDesktop() == destination)
+                return;
+
+            DesktopCom desktop;
+            manager.FindDesktop(ref destination, out desktop);
+            if (desktop == null)
+                return;
+            try
+            {
+                // Follow only a window that still exists on the assigned desktop.
+                if (WindowDesktop(window) == destination)
+                    manager.SwitchDesktop(desktop);
+            }
+            finally { Release(desktop); }
+        }
+
+        private bool MoveNewWindow(IntPtr window, Guid source, Guid destination)
         {
             // A window pinned to all desktops does not belong to a single desktop.
             DesktopCom original;
@@ -203,7 +224,7 @@ namespace MacosControls
             void GetCurrentDesktop(out DesktopCom desktop);
             void GetDesktops(out ObjectArray desktops);
             void GetAdjacentDesktop();
-            void SwitchDesktop();
+            void SwitchDesktop(DesktopCom desktop);
             void SwitchDesktopAndMoveForegroundView();
             void CreateDesktop();
             void MoveDesktop();

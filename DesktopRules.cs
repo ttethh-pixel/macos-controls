@@ -144,9 +144,7 @@ namespace MacosControls
             {
                 using (var bridge = new DesktopBridge())
                 {
-                    Guid source = bridge.WindowDesktop(window);
-                    if (source != target)
-                        bridge.MoveNewWindow(window, source, target);
+                    bridge.PlaceAndFollowNewWindow(window, target);
                 }
             }
             catch (Exception error)

@@ -28,7 +28,7 @@
 
 Открой приложение, щёлкни правой кнопкой по значку macos controls в трее и выбери «Приложения и рабочие столы…». Выбери приложение и стол, затем нажми «Сохранить». Чтобы удалить правило, выбери «Текущий стол при запуске (без правила)».
 
-Утилита переносит новое окно при первом показе и оставляет активный стол на месте. Окно может на мгновение появиться на исходном столе. Существующие окна можно перемещать вручную. Правила сохраняются между запусками, а после удаления назначенного стола можно выбрать другой. Функция зависит от версии Windows и проверена на Windows 11, сборка 26300.9974.
+При первом показе нового окна утилита размещает его на назначенном столе и переключает на него. Окно может на мгновение появиться на исходном столе. Существующие окна можно перемещать вручную. Правила сохраняются между запусками, а после удаления назначенного стола можно выбрать другой. Функция зависит от версии Windows.
 
 ## Автозапуск при входе в Windows
 
@@ -76,7 +76,7 @@ Alt-right-click a running app's taskbar icon, then choose a desktop by name or s
 
 Open the app, right-click the macos controls tray icon, and choose «Приложения и рабочие столы…» (Apps and virtual desktops). Select the app and desktop, then save. Choose «Текущий стол при запуске (без правила)» to clear the rule.
 
-The utility moves each new window when it first appears and leaves the active desktop selected. You may briefly see the window on its original desktop. You can move existing windows manually. Rules persist across restarts, and you can choose a replacement if you delete the assigned desktop. Availability depends on your Windows build. Tested on Windows 11 build 26300.9974.
+When a new window first appears, the utility places it on its assigned desktop and switches to that desktop. You may briefly see the window on its original desktop. You can move existing windows manually. Rules persist across restarts, and you can choose a replacement if you delete the assigned desktop. Availability depends on your Windows build.
 
 ### Start automatically at sign-in
 
