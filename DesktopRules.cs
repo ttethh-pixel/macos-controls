@@ -157,7 +157,13 @@ namespace MacosControls
             }
         }
 
-        private static string ApplicationPath(IntPtr window)
+        internal Guid AssignedDesktop(string path)
+        {
+            Guid desktop;
+            return rules.TryGetValue(path, out desktop) ? desktop : Guid.Empty;
+        }
+
+        internal static string ApplicationPath(IntPtr window)
         {
             if ((Native.GetWindowLong(window, -16) & ChildStyle) != 0
                 || (Native.GetWindowLong(window, -20) & NoActivateStyle) != 0

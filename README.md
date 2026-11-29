@@ -24,6 +24,8 @@
 
 ## Рабочий стол для новых окон
 
+Нажми **Alt+ПКМ** на значке запущенного приложения на панели задач. В меню выбери рабочий стол по имени или «Без привязки». Если Windows не позволяет однозначно определить приложение по значку, используй меню утилиты в трее.
+
 Открой приложение, щёлкни правой кнопкой по значку macos controls в трее и выбери «Приложения и рабочие столы…». Выбери приложение и стол, затем нажми «Сохранить». Чтобы удалить правило, выбери «Текущий стол при запуске (без правила)».
 
 Утилита переносит новое окно при первом показе и оставляет активный стол на месте. Окно может на мгновение появиться на исходном столе. Существующие окна можно перемещать вручную. Правила сохраняются между запусками, а после удаления назначенного стола можно выбрать другой. Функция зависит от версии Windows и проверена на Windows 11, сборка 26300.9974.
@@ -42,7 +44,8 @@
 
 ```powershell
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /optimize+ /codepage:65001 /target:winexe '/out:macos controls.exe' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /win32icon:MacosControls.ico /resource:MacosControls.ico,MacosControls.ico MacosControls.cs DesktopBridge.cs DesktopRules.cs
+$wpf = Join-Path (Split-Path $csc) 'WPF'
+& $csc /nologo /optimize+ /codepage:65001 /target:winexe '/out:macos controls.exe' /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/lib:$wpf" /reference:UIAutomationClient.dll /reference:UIAutomationTypes.dll /reference:WindowsBase.dll /win32icon:MacosControls.ico /resource:MacosControls.ico,MacosControls.ico MacosControls.cs DesktopBridge.cs DesktopRules.cs TaskbarDesktopMenu.cs
 ```
 
 ## English
@@ -68,6 +71,8 @@ The «Мини-справка» (Quick help) submenu lists the controls.
 Open «Настройки…» (Settings) from the tray menu, click «Записать» (Record), hold your chosen keys and/or mouse buttons together, then release and save. Hold the assigned combination while moving the mouse to perform a gesture. Keyboard keys, left and right mouse buttons, the middle button, and two standard side buttons are supported. The default is the middle mouse button. Your selection persists across restarts, including bindings saved by the previous version.
 
 ### Default desktop for new windows
+
+Alt-right-click a running app's taskbar icon, then choose a desktop by name or select «Без привязки» (No assignment). Use the tray settings if the taskbar icon cannot be matched to an app.
 
 Open the app, right-click the macos controls tray icon, and choose «Приложения и рабочие столы…» (Apps and virtual desktops). Select the app and desktop, then save. Choose «Текущий стол при запуске (без правила)» to clear the rule.
 

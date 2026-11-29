@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+using System.Windows.Forms;
+
+namespace MacosControls
+{
+    internal sealed class TaskbarDesktopMenu : IDisposable
+    {
+        private readonly DesktopRules rules;
+        private readonly Control dispatcher = new Control();
+        private readonly MouseHook callback;
+        private readonly IntPtr hook;
+        private bool captured;
+        private IntPtr taskbar;
+        private ContextMenuStrip menu;
+
+        internal TaskbarDesktopMenu(DesktopRules rules)
+        {
+            this.rules = rules;
+            dispatcher.CreateControl();
+            callback = OnMouse;
+            hook = SetWindowsHookEx(14, callback, GetModuleHandle(null), 0);
+        }
+
+        private IntPtr OnMouse(int code, IntPtr message, IntPtr data)
+        {
+            if (code >= 0 && message.ToInt32() == 0x204 && GetAsyncKeyState(0x12) < 0)
+            {
+                var point = (Point)Marshal.PtrToStructure(data, typeof(Point));
+                IntPtr window = GetAncestor(WindowFromPhysicalPoint(point), 2);
+                string root = Native.ClassName(window);
+                if (root == "Shell_TrayWnd" || root == "Shell_SecondaryTrayWnd")
+                {
+                    captured = true;
+                    taskbar = window;
+                    return new IntPtr(1);
+                }
+            }
+            if (code >= 0 && message.ToInt32() == 0x205 && captured)
+            {
+                captured = false;
+                var point = (Point)Marshal.PtrToStructure(data, typeof(Point));
+                IntPtr window = taskbar;
+                dispatcher.BeginInvoke(new Action(() => Open(window, point)));
+                return new IntPtr(1);
+            }
+            return CallNextHookEx(hook, code, message, data);
+        }
+
+        private void Open(IntPtr taskbar, Point point)
+        {
+            try
+            {
+                string path = FindApplication(taskbar, point);
+                if (path == null)
+                    return;
+                using (var bridge = new DesktopBridge())
+                {
+                    var desktops = bridge.ListDesktops();
+                    if (desktops.Count == 0)
+                        return;
+                    if (menu != null)
+                        menu.Dispose();
+                    menu = new ContextMenuStrip();
+                    string app = Path.GetFileName(path);
+                    var assigned = rules.AssignedDesktop(path);
+                    foreach (var desktop in desktops)
+                        AddChoice(app, path, desktop.Name, desktop.Id, assigned);
+                    menu.Items.Add(new ToolStripSeparator());
+                    AddChoice(app, path, "Без привязки", Guid.Empty, assigned);
+                    menu.Show(Cursor.Position, ToolStripDropDownDirection.AboveRight);
+                }
+            }
+            catch (COMException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (InvalidCastException) { }
+            catch (InvalidOperationException) { }
+        }
+
+        private void AddChoice(string app, string path, string name, Guid id, Guid assigned)
+        {
+            var item = new ToolStripMenuItem(name) { Checked = id == assigned,
+                AccessibleName = app + " — " + name };
+            item.Click += (sender, args) =>
+            {
+                try { rules.SaveRule(path, id); }
+                catch (Exception error)
+                {
+                    if (!DesktopRules.IsSettingsError(error))
+                        throw;
+                    MessageBox.Show("Не удалось сохранить правило. " + error.Message, Program.Name);
+                }
+            };
+            menu.Items.Add(item);
+        }
+
+        private static string FindApplication(IntPtr taskbar, Point point)
+        {
+            var root = AutomationElement.FromHandle(taskbar);
+            var buttons = root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement element in buttons)
+            {
+                if (element.Current.ClassName != "Taskbar.TaskListButtonAutomationPeer"
+                    || !element.Current.BoundingRectangle.Contains(point.X, point.Y))
+                    continue;
+                const string appIdPrefix = "Appid: ";
+                string automationId = element.Current.AutomationId;
+                if (automationId.StartsWith(appIdPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string appId = automationId.Substring(appIdPrefix.Length);
+                    if (appId.Equals("Microsoft.Windows.Explorer", StringComparison.OrdinalIgnoreCase))
+                        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                    if (appId.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                        && Path.IsPathRooted(appId) && File.Exists(appId))
+                        return appId;
+                }
+                string label = element.Current.Name;
+                if (string.IsNullOrWhiteSpace(label))
+                    continue;
+                label = label.Replace('\u00a0', ' ').Replace('\u202f', ' ').Trim();
+                if (label.StartsWith("Приложение ", StringComparison.OrdinalIgnoreCase))
+                    label = label.Substring("Приложение ".Length);
+                var byTitle = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var byName = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                Native.EnumWindows((window, unused) =>
+                {
+                    string path = DesktopRules.ApplicationPath(window);
+                    if (path == null)
+                        return true;
+                    if (MatchesLabel(label, Native.WindowTitle(window)))
+                        byTitle.Add(path);
+                    if (seen.Add(path) && MatchesApplication(label, path))
+                        byName.Add(path);
+                    return true;
+                }, IntPtr.Zero);
+                // Prefer the exact running window identity. An ambiguous label never changes a rule.
+                var matches = byTitle.Count != 0 ? byTitle : byName;
+                if (matches.Count == 1)
+                    foreach (string match in matches)
+                        return match;
+                return null;
+            }
+            return null;
+        }
+
+        private static bool MatchesLabel(string label, string name)
+        {
+            return !string.IsNullOrWhiteSpace(name)
+                && (label.Equals(name, StringComparison.OrdinalIgnoreCase)
+                    || label.StartsWith(name + " - ", StringComparison.OrdinalIgnoreCase)
+                    || label.StartsWith(name + " —", StringComparison.OrdinalIgnoreCase)
+                    || label.StartsWith(name + ", ", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool MatchesApplication(string label, string path)
+        {
+            string file = Path.GetFileNameWithoutExtension(path);
+            if (MatchesLabel(label, file))
+                return true;
+            try
+            {
+                var info = FileVersionInfo.GetVersionInfo(path);
+                return MatchesLabel(label, info.FileDescription) || MatchesLabel(label, info.ProductName);
+            }
+            catch (IOException) { return false; }
+            catch (Win32Exception) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        public void Dispose()
+        {
+            if (hook != IntPtr.Zero)
+                UnhookWindowsHookEx(hook);
+            if (menu != null)
+                menu.Dispose();
+            dispatcher.Dispose();
+            GC.KeepAlive(callback);
+        }
+
+        private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
+        [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
+        private static extern IntPtr SetWindowsHookEx(int id, MouseHook handler, IntPtr module, uint thread);
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWindowsHookEx(IntPtr registration);
+        [DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr registration, int code, IntPtr message, IntPtr data);
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPhysicalPoint(Point point);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+        [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string name);
+    }
+}

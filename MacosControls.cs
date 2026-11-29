@@ -52,6 +52,7 @@ namespace MacosControls
         private readonly HotkeyWindow hotkey;
         private readonly DesktopGesture gesture;
         private readonly DesktopRules desktopRules;
+        private readonly TaskbarDesktopMenu taskbarDesktopMenu;
 
         internal TrayApplication()
         {
@@ -88,6 +89,7 @@ namespace MacosControls
             };
             SetHotkeyActive(true);
             UpdateGestures();
+            taskbarDesktopMenu = new TaskbarDesktopMenu(desktopRules);
         }
 
         internal const string HelpText =
@@ -159,6 +161,7 @@ namespace MacosControls
         {
             if (disposing)
             {
+                taskbarDesktopMenu.Dispose();
                 desktopRules.Dispose();
                 gesture.Dispose();
                 hotkey.Dispose();
