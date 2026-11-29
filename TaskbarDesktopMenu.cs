@@ -30,13 +30,33 @@ namespace MacosControls
 
         private IntPtr OnMouse(int code, IntPtr message, IntPtr data)
         {
-            if (code >= 0 && (message.ToInt32() == 0x204 || message.ToInt32() == 0x205))
+            int kind = message.ToInt32();
+            if (code >= 0)
             {
-                var point = (Point)Marshal.PtrToStructure(data, typeof(Point));
-                if (HandleRightButton(point, message.ToInt32() == 0x204, GetAsyncKeyState(0x12) < 0))
-                    return new IntPtr(1);
+                if (kind == 0x201 || kind == 0x204 || kind == 0x207 || kind == 0x20B)
+                    DismissOnOutsideClick(Cursor.Position);
+                if (kind == 0x204 || kind == 0x205)
+                {
+                    var point = (Point)Marshal.PtrToStructure(data, typeof(Point));
+                    if (HandleRightButton(point, kind == 0x204, GetAsyncKeyState(0x12) < 0))
+                        return new IntPtr(1);
+                }
             }
             return CallNextHookEx(hook, code, message, data);
+        }
+
+        internal void DismissOnOutsideClick(Point point)
+        {
+            var openMenu = menu;
+            if (openMenu == null || !openMenu.Visible || openMenu.Bounds.Contains(point))
+                return;
+
+            // A menu opened from the taskbar may be visible while another process still has focus.
+            dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (menu == openMenu && openMenu.Visible)
+                    openMenu.Close(ToolStripDropDownCloseReason.AppClicked);
+            }));
         }
 
         internal bool HandleRightButton(Point point, bool down, bool alt)
