@@ -30,36 +30,48 @@ namespace MacosControls
 
         private IntPtr OnMouse(int code, IntPtr message, IntPtr data)
         {
-            if (code >= 0 && message.ToInt32() == 0x204 && GetAsyncKeyState(0x12) < 0)
+            if (code >= 0 && (message.ToInt32() == 0x204 || message.ToInt32() == 0x205))
             {
                 var point = (Point)Marshal.PtrToStructure(data, typeof(Point));
-                IntPtr window = GetAncestor(WindowFromPhysicalPoint(point), 2);
-                string root = Native.ClassName(window);
-                if (root == "Shell_TrayWnd" || root == "Shell_SecondaryTrayWnd")
-                {
-                    captured = true;
-                    taskbar = window;
+                if (HandleRightButton(point, message.ToInt32() == 0x204, GetAsyncKeyState(0x12) < 0))
                     return new IntPtr(1);
-                }
-            }
-            if (code >= 0 && message.ToInt32() == 0x205 && captured)
-            {
-                captured = false;
-                var point = (Point)Marshal.PtrToStructure(data, typeof(Point));
-                IntPtr window = taskbar;
-                dispatcher.BeginInvoke(new Action(() => Open(window, point)));
-                return new IntPtr(1);
             }
             return CallNextHookEx(hook, code, message, data);
+        }
+
+        internal bool HandleRightButton(Point point, bool down, bool alt)
+        {
+            IntPtr window = GetAncestor(WindowFromPhysicalPoint(point), 2);
+            if (down)
+            {
+                string root = Native.ClassName(window);
+                taskbar = root == "Shell_TrayWnd" || root == "Shell_SecondaryTrayWnd"
+                    ? window : IntPtr.Zero;
+                captured = alt && taskbar != IntPtr.Zero;
+                return captured;
+            }
+
+            bool open = taskbar != IntPtr.Zero && window == taskbar && (captured || alt);
+            bool suppress = captured || open;
+            taskbar = IntPtr.Zero;
+            captured = false;
+            if (open)
+                dispatcher.BeginInvoke(new Action(() => Open(window, point)));
+            return suppress;
         }
 
         private void Open(IntPtr taskbar, Point point)
         {
             try
             {
-                string path = FindApplication(taskbar, point);
+                bool appButton;
+                string path = FindApplication(taskbar, point, out appButton);
                 if (path == null)
+                {
+                    if (appButton)
+                        rules.OpenSettings();
                     return;
+                }
                 using (var bridge = new DesktopBridge())
                 {
                     var desktops = bridge.ListDesktops();
@@ -100,8 +112,9 @@ namespace MacosControls
             menu.Items.Add(item);
         }
 
-        private static string FindApplication(IntPtr taskbar, Point point)
+        private static string FindApplication(IntPtr taskbar, Point point, out bool appButton)
         {
+            appButton = false;
             var root = AutomationElement.FromHandle(taskbar);
             var buttons = root.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
@@ -110,6 +123,7 @@ namespace MacosControls
                 if (element.Current.ClassName != "Taskbar.TaskListButtonAutomationPeer"
                     || !element.Current.BoundingRectangle.Contains(point.X, point.Y))
                     continue;
+                appButton = true;
                 const string appIdPrefix = "Appid: ";
                 string automationId = element.Current.AutomationId;
                 if (automationId.StartsWith(appIdPrefix, StringComparison.OrdinalIgnoreCase))

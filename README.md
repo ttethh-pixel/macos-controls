@@ -24,7 +24,7 @@
 
 ## Рабочий стол для новых окон
 
-Нажми **Alt+ПКМ** на значке запущенного приложения на панели задач. В меню выбери рабочий стол по имени или «Без привязки». Если Windows не позволяет однозначно определить приложение по значку, используй меню утилиты в трее.
+Нажми **Alt+ПКМ** на значке запущенного приложения на панели задач. Можно сначала нажать ПКМ, затем зажать Alt и отпустить ПКМ. В меню выбери рабочий стол по имени или «Без привязки». Если приложение по значку не удалось определить, откроется список запущенных приложений.
 
 Открой приложение, щёлкни правой кнопкой по значку macos controls в трее и выбери «Приложения и рабочие столы…». Выбери приложение и стол, затем нажми «Сохранить». Чтобы удалить правило, выбери «Текущий стол при запуске (без правила)».
 
@@ -72,7 +72,7 @@ Open «Настройки…» (Settings) from the tray menu, click «Запис
 
 ### Default desktop for new windows
 
-Alt-right-click a running app's taskbar icon, then choose a desktop by name or select «Без привязки» (No assignment). Use the tray settings if the taskbar icon cannot be matched to an app.
+Alt-right-click a running app's taskbar icon, then choose a desktop by name or select «Без привязки» (No assignment). You can also press the right mouse button first, then hold Alt and release the mouse button. If the icon cannot be matched to an app, the running app picker opens.
 
 Open the app, right-click the macos controls tray icon, and choose «Приложения и рабочие столы…» (Apps and virtual desktops). Select the app and desktop, then save. Choose «Текущий стол при запуске (без правила)» to clear the rule.
 
