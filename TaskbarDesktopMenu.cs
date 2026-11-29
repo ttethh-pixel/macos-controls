@@ -41,12 +41,10 @@ namespace MacosControls
 
         internal bool HandleRightButton(Point point, bool down, bool alt)
         {
-            IntPtr window = GetAncestor(WindowFromPhysicalPoint(point), 2);
+            IntPtr window = TaskbarAt(point);
             if (down)
             {
-                string root = Native.ClassName(window);
-                taskbar = root == "Shell_TrayWnd" || root == "Shell_SecondaryTrayWnd"
-                    ? window : IntPtr.Zero;
+                taskbar = window;
                 captured = alt && taskbar != IntPtr.Zero;
                 return captured;
             }
@@ -58,6 +56,39 @@ namespace MacosControls
             if (open)
                 dispatcher.BeginInvoke(new Action(() => Open(window, point)));
             return suppress;
+        }
+
+        internal static IntPtr TaskbarAt(Point point)
+        {
+            IntPtr hit = WindowFromPhysicalPoint(point);
+            IntPtr root = GetAncestor(hit, 2);
+            string className = Native.ClassName(root == IntPtr.Zero ? hit : root);
+            if (className == "Shell_TrayWnd" || className == "Shell_SecondaryTrayWnd")
+                return root == IntPtr.Zero ? hit : root;
+
+            // Physical hit-testing can miss the taskbar's XAML surface. Compare physical bounds instead.
+            IntPtr previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
+            try
+            {
+                foreach (string taskbarClass in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
+                {
+                    IntPtr window = IntPtr.Zero;
+                    while ((window = FindWindowEx(IntPtr.Zero, window, taskbarClass, null)) != IntPtr.Zero)
+                    {
+                        Rect bounds;
+                        if (Native.IsWindowVisible(window) && GetWindowRect(window, out bounds)
+                            && point.X >= bounds.Left && point.X < bounds.Right
+                            && point.Y >= bounds.Top && point.Y < bounds.Bottom)
+                            return window;
+                    }
+                }
+                return IntPtr.Zero;
+            }
+            finally
+            {
+                if (previousDpi != IntPtr.Zero)
+                    SetThreadDpiAwarenessContext(previousDpi);
+            }
         }
 
         private void Open(IntPtr taskbar, Point point)
@@ -200,6 +231,14 @@ namespace MacosControls
         }
 
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr previous, string className, string title);
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
         private static extern IntPtr SetWindowsHookEx(int id, MouseHook handler, IntPtr module, uint thread);
         [DllImport("user32.dll")]
