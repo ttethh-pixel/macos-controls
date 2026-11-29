@@ -52,7 +52,7 @@ namespace MacosControls
             hook = SetWinEventHook(Create, Show, IntPtr.Zero, callback, 0, 0, 2);
         }
 
-        internal void OpenSettings()
+        internal void OpenSettings(string unresolvedApp = null)
         {
             List<DesktopBridge.Desktop> desktops;
             try
@@ -90,7 +90,7 @@ namespace MacosControls
                 MessageBox.Show("Откройте окно приложения и снова выберите этот пункт.", Program.Name);
                 return;
             }
-            using (var settings = new DesktopRuleSettings(paths, desktops, rules, SaveRule))
+            using (var settings = new DesktopRuleSettings(paths, desktops, rules, SaveRule, unresolvedApp))
                 settings.ShowDialog();
         }
 
@@ -165,6 +165,13 @@ namespace MacosControls
 
         internal static string ApplicationPath(IntPtr window)
         {
+            string appId;
+            return ApplicationPath(window, false, out appId);
+        }
+
+        internal static string ApplicationPath(IntPtr window, bool readAppId, out string appId)
+        {
+            appId = null;
             if ((Native.GetWindowLong(window, -16) & ChildStyle) != 0
                 || (Native.GetWindowLong(window, -20) & NoActivateStyle) != 0
                 || !ApplicationWindows.IsMainWindow(window))
@@ -183,6 +190,16 @@ namespace MacosControls
                 return null;
             try
             {
+                if (readAppId)
+                {
+                    uint size = 0;
+                    if (GetApplicationUserModelId(process, ref size, null) == 122)
+                    {
+                        var identifier = new StringBuilder((int)size);
+                        if (GetApplicationUserModelId(process, ref size, identifier) == 0)
+                            appId = identifier.ToString();
+                    }
+                }
                 var path = new StringBuilder(32768);
                 int length = path.Capacity;
                 return QueryFullProcessImageName(process, 0, path, ref length) ? path.ToString() : null;
@@ -224,6 +241,9 @@ namespace MacosControls
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int GetApplicationUserModelId(IntPtr process, ref uint size, StringBuilder appId);
+
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
     }
@@ -231,7 +251,7 @@ namespace MacosControls
     internal sealed class DesktopRuleSettings : Form
     {
         internal DesktopRuleSettings(IEnumerable<string> paths, List<DesktopBridge.Desktop> desktops,
-            Dictionary<string, Guid> rules, Action<string, Guid> saveRule)
+            Dictionary<string, Guid> rules, Action<string, Guid> saveRule, string unresolvedApp = null)
         {
             Text = "Приложения и рабочие столы";
             StartPosition = FormStartPosition.CenterScreen;
@@ -249,11 +269,14 @@ namespace MacosControls
                 applications.Items.Add(path);
             var targets = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 580,
                 AccessibleName = "Рабочий стол" };
-            var save = new Button { Text = "Сохранить", AutoSize = true };
+            var save = new Button { Text = "Сохранить", AutoSize = true, Enabled = false };
             var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
                 Dock = DockStyle.Fill, WrapContents = false };
             buttons.Controls.AddRange(new Control[] { cancel, save });
+            if (unresolvedApp != null)
+                layout.Controls.Add(new Label { AutoSize = true, MaximumSize = new System.Drawing.Size(580, 0),
+                    Text = "Не удалось определить приложение по значку «" + unresolvedApp + "». Выберите его из списка." });
             layout.Controls.Add(new Label { Text = "Приложение", AutoSize = true });
             layout.Controls.Add(applications);
             layout.Controls.Add(new Label { Text = "Рабочий стол для новых окон", AutoSize = true });
@@ -266,13 +289,17 @@ namespace MacosControls
             targets.SelectedIndexChanged += (sender, args) =>
             {
                 var target = targets.SelectedItem as DesktopBridge.Desktop;
-                save.Enabled = target != null && (target.Id == Guid.Empty || desktops.Contains(target));
+                save.Enabled = applications.SelectedItem != null && target != null
+                    && (target.Id == Guid.Empty || desktops.Contains(target));
             };
             applications.SelectedIndexChanged += (sender, args) =>
             {
+                targets.Items.Clear();
+                targets.Enabled = applications.SelectedItem != null;
+                if (!targets.Enabled)
+                    return;
                 Guid assigned;
                 rules.TryGetValue((string)applications.SelectedItem, out assigned);
-                targets.Items.Clear();
                 targets.Items.Add(new DesktopBridge.Desktop(Guid.Empty, "Текущий стол при запуске (без правила)"));
                 foreach (var desktop in desktops)
                     targets.Items.Add(desktop);
@@ -296,7 +323,10 @@ namespace MacosControls
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             };
-            applications.SelectedIndex = 0;
+            if (unresolvedApp == null)
+                applications.SelectedIndex = 0;
+            else
+                targets.Enabled = false;
         }
     }
 }

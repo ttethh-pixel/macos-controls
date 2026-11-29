@@ -18,6 +18,7 @@ namespace MacosControls
         private readonly IntPtr hook;
         private bool captured;
         private IntPtr taskbar;
+        private Point buttonDownPoint;
         private ContextMenuStrip menu;
 
         internal TaskbarDesktopMenu(DesktopRules rules)
@@ -55,7 +56,7 @@ namespace MacosControls
             dispatcher.BeginInvoke(new Action(() =>
             {
                 if (menu == openMenu && openMenu.Visible)
-                    openMenu.Close(ToolStripDropDownCloseReason.AppClicked);
+                    openMenu.Close();
             }));
         }
 
@@ -65,6 +66,7 @@ namespace MacosControls
             if (down)
             {
                 taskbar = window;
+                buttonDownPoint = point;
                 captured = alt && taskbar != IntPtr.Zero;
                 return captured;
             }
@@ -74,7 +76,11 @@ namespace MacosControls
             taskbar = IntPtr.Zero;
             captured = false;
             if (open)
-                dispatcher.BeginInvoke(new Action(() => Open(window, point)));
+            {
+                Point target = buttonDownPoint;
+                Point anchor = Cursor.Position;
+                dispatcher.BeginInvoke(new Action(() => Open(window, target, anchor)));
+            }
             return suppress;
         }
 
@@ -111,16 +117,16 @@ namespace MacosControls
             }
         }
 
-        private void Open(IntPtr taskbar, Point point)
+        private void Open(IntPtr taskbar, Point point, Point anchor)
         {
             try
             {
-                bool appButton;
-                string path = FindApplication(taskbar, point, out appButton);
+                string buttonLabel;
+                string path = FindApplication(taskbar, point, out buttonLabel);
                 if (path == null)
                 {
-                    if (appButton)
-                        rules.OpenSettings();
+                    if (buttonLabel != null)
+                        rules.OpenSettings(buttonLabel);
                     return;
                 }
                 using (var bridge = new DesktopBridge())
@@ -130,14 +136,25 @@ namespace MacosControls
                         return;
                     if (menu != null)
                         menu.Dispose();
-                    menu = new ContextMenuStrip();
                     string app = Path.GetFileName(path);
+                    // The global outside-click handler owns dismissal, even when the shell retains focus.
+                    menu = new ContextMenuStrip { AutoClose = false, AccessibleName = app };
+                    menu.KeyDown += (sender, args) =>
+                    {
+                        if (args.KeyCode == Keys.Escape)
+                        {
+                            ((ContextMenuStrip)sender).Close();
+                            args.Handled = true;
+                        }
+                    };
+                    menu.Items.Add(new ToolStripLabel(app) { Font = SystemFonts.MenuFont });
+                    menu.Items.Add(new ToolStripSeparator());
                     var assigned = rules.AssignedDesktop(path);
                     foreach (var desktop in desktops)
                         AddChoice(app, path, desktop.Name, desktop.Id, assigned);
                     menu.Items.Add(new ToolStripSeparator());
                     AddChoice(app, path, "Без привязки", Guid.Empty, assigned);
-                    menu.Show(Cursor.Position, ToolStripDropDownDirection.AboveRight);
+                    menu.Show(anchor, ToolStripDropDownDirection.AboveRight);
                 }
             }
             catch (COMException) { }
@@ -150,9 +167,14 @@ namespace MacosControls
         {
             var item = new ToolStripMenuItem(name) { Checked = id == assigned,
                 AccessibleName = app + " — " + name };
+            var owner = menu;
             item.Click += (sender, args) =>
             {
-                try { rules.SaveRule(path, id); }
+                try
+                {
+                    rules.SaveRule(path, id);
+                    owner.Close();
+                }
                 catch (Exception error)
                 {
                     if (!DesktopRules.IsSettingsError(error))
@@ -163,9 +185,9 @@ namespace MacosControls
             menu.Items.Add(item);
         }
 
-        private static string FindApplication(IntPtr taskbar, Point point, out bool appButton)
+        private static string FindApplication(IntPtr taskbar, Point point, out string buttonLabel)
         {
-            appButton = false;
+            buttonLabel = null;
             var root = AutomationElement.FromHandle(taskbar);
             var buttons = root.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
@@ -174,40 +196,47 @@ namespace MacosControls
                 if (element.Current.ClassName != "Taskbar.TaskListButtonAutomationPeer"
                     || !element.Current.BoundingRectangle.Contains(point.X, point.Y))
                     continue;
-                appButton = true;
+                buttonLabel = element.Current.Name;
                 const string appIdPrefix = "Appid: ";
                 string automationId = element.Current.AutomationId;
+                string appId = null;
                 if (automationId.StartsWith(appIdPrefix, StringComparison.OrdinalIgnoreCase))
                 {
-                    string appId = automationId.Substring(appIdPrefix.Length);
+                    appId = automationId.Substring(appIdPrefix.Length);
                     if (appId.Equals("Microsoft.Windows.Explorer", StringComparison.OrdinalIgnoreCase))
                         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
                     if (appId.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                         && Path.IsPathRooted(appId) && File.Exists(appId))
                         return appId;
                 }
-                string label = element.Current.Name;
+                string label = buttonLabel;
                 if (string.IsNullOrWhiteSpace(label))
                     continue;
                 label = label.Replace('\u00a0', ' ').Replace('\u202f', ' ').Trim();
                 if (label.StartsWith("Приложение ", StringComparison.OrdinalIgnoreCase))
                     label = label.Substring("Приложение ".Length);
+                if (label.StartsWith("Application ", StringComparison.OrdinalIgnoreCase))
+                    label = label.Substring("Application ".Length);
+                var byId = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var byTitle = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var byName = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 Native.EnumWindows((window, unused) =>
                 {
-                    string path = DesktopRules.ApplicationPath(window);
+                    string windowId;
+                    string path = DesktopRules.ApplicationPath(window, appId != null, out windowId);
                     if (path == null)
                         return true;
+                    if (windowId != null && windowId.Equals(appId, StringComparison.OrdinalIgnoreCase))
+                        byId.Add(path);
                     if (MatchesLabel(label, Native.WindowTitle(window)))
                         byTitle.Add(path);
                     if (seen.Add(path) && MatchesApplication(label, path))
                         byName.Add(path);
                     return true;
                 }, IntPtr.Zero);
-                // Prefer the exact running window identity. An ambiguous label never changes a rule.
-                var matches = byTitle.Count != 0 ? byTitle : byName;
+                // The shell identifier takes precedence over labels and window titles.
+                var matches = byId.Count != 0 ? byId : byName.Count != 0 ? byName : byTitle;
                 if (matches.Count == 1)
                     foreach (string match in matches)
                         return match;
